@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voice Assistant</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--text:#1d1d1b;--muted:#6b6a64;--accent:#d9622b;--user:#e9e7df;--bot:#fbe9df;--border:#dcdad2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171716;--card:#222221;--text:#f1f0ea;--muted:#a09f97;--user:#2f2f2d;--bot:#3b2a21;--border:#3a3a37}}
+:root[data-theme="dark"]{--bg:#171716;--card:#222221;--text:#f1f0ea;--muted:#a09f97;--user:#2f2f2d;--bot:#3b2a21;--border:#3a3a37}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center}
+.app{width:100%;max-width:680px;height:100%;display:flex;flex-direction:column;padding:16px;box-sizing:border-box;gap:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:1.2rem;margin:0}
+select,input[type=text]{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:.95rem}
+#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px}
+.msg{max-width:85%;padding:9px 13px;border-radius:14px;line-height:1.4;word-wrap:break-word}
+.me{align-self:flex-end;background:var(--user)}
+.bot{align-self:flex-start;background:var(--bot)}
+.hint{color:var(--muted);font-size:.9rem}
+#status{text-align:center;color:var(--muted);min-height:1.2em;font-size:.9rem}
+.controls{display:flex;gap:8px;align-items:center}
+.controls input{flex:1}
+#mic{width:64px;height:64px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:1.6rem;cursor:pointer;flex-shrink:0}
+#mic.on{animation:pulse 1.2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(217,98,43,.6)}100%{box-shadow:0 0 0 18px rgba(217,98,43,0)}}
+#send{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:10px 14px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>🎙️ Voice Assistant</h1>
+    <select id="lang" aria-label="Language">
+      <option value="en-IN">English (India)</option>
+      <option value="en-US">English (US)</option>
+      <option value="hi-IN">हिन्दी</option>
+      <option value="bn-IN">বাংলা</option>
+    </select>
+  </header>
+  <div id="log"><div class="hint">Tap the mic and speak. Try: “what time is it”, “tell me a joke”, “what is 12 times 7”, “search for Assam tea”, “open YouTube”.</div></div>
+  <div id="status"></div>
+  <div class="controls">
+    <input type="text" id="text" placeholder="…or type a command" autocomplete="off">
+    <button id="send">Send</button>
+    <button id="mic" aria-label="Start listening">🎤</button>
+  </div>
+</div>
+<script>
+// OPTIONAL: set this to your own backend (e.g. one that calls an AI API) to get smart answers.
+// It receives POST {message, lang} and must return JSON {reply}. Keep API keys on the server.
+const AI_ENDPOINT = "";
+
+const $ = id => document.getElementById(id);
+const log = $("log"), statusEl = $("status"), mic = $("mic"), langSel = $("lang");
+
+function addMsg(text, who){
+  const d = document.createElement("div");
+  d.className = "msg " + who;
+  d.textContent = text;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+function speak(text){
+  if(!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = langSel.value;
+  speechSynthesis.speak(u);
+}
+
+function reply(text){ addMsg(text, "bot"); speak(text); }
+
+const jokes = [
+  "Why do programmers prefer dark mode? Because light attracts bugs.",
+  "I told my computer I needed a break, and now it won’t stop sending me vacation ads.",
+  "Why was the computer cold? It left its Windows open."
+];
+
+function calc(q){
+  let s = q.toLowerCase()
+    .replace(/multiplied by|times|into/g,"*").replace(/divided by|over/g,"/")
+    .replace(/plus/g,"+").replace(/minus/g,"-").replace(/\bx\b/g,"*");
+  const m = s.match(/[\d.\s+\-*/()]+/g);
+  if(!m) return null;
+  const expr = m.join(" ").trim();
+  if(!/\d/.test(expr) || !/[+\-*/]/.test(expr)) return null;
+  try{ const r = Function("return (" + expr + ")")(); return Number.isFinite(r) ? r : null; }
+  catch(e){ return null; }
+}
+
+async function handle(raw){
+  const q = raw.trim().toLowerCase();
+  if(!q) return;
+  addMsg(raw, "me");
+
+  if(/^(hi|hello|hey)\b/.test(q)) return reply("Hello! How can I help you?");
+  if(/\btime\b/.test(q)) return reply("It’s " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) + ".");
+  if(/\b(date|day|today)\b/.test(q)) return reply("Today is " + new Date().toLocaleDateString([], {weekday:"long", year:"numeric", month:"long", day:"numeric"}) + ".");
+  if(/\bjoke\b/.test(q)) return reply(jokes[Math.floor(Math.random()*jokes.length)]);
+  if(/your name|who are you/.test(q)) return reply("I’m your voice assistant. Ask me anything or give me a command.");
+
+  let m = q.match(/^(?:open|go to)\s+(.+)/);
+  if(m){
+    const site = m[1].replace(/\s+/g,"").replace(/\.com$/,"");
+    reply("Opening " + m[1] + ".");
+    window.open("https://www." + site + ".com", "_blank");
+    return;
+  }
+  m = q.match(/^(?:search|google|look up)(?:\s+for)?\s+(.+)/);
+  if(m){
+    reply("Searching for " + m[1] + ".");
+    window.open("https://www.google.com/search?q=" + encodeURIComponent(m[1]), "_blank");
+    return;
+  }
+  if(/\d/.test(q)){
+    const r = calc(q);
+    if(r !== null) return reply("The answer is " + Math.round(r*1e6)/1e6 + ".");
+  }
+
+  if(AI_ENDPOINT){
+    try{
+      statusEl.textContent = "Thinking…";
+      const res = await fetch(AI_ENDPOINT, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({message:raw, lang:langSel.value})});
+      const data = await res.json();
+      statusEl.textContent = "";
+      return reply(data.reply || "I didn’t get a reply.");
+    }catch(e){ statusEl.textContent = ""; return reply("Sorry, I couldn’t reach the AI service."); }
+  }
+  reply("Sorry, I don’t know that command yet. Try asking for the time, a joke, a calculation, or say “search for” something.");
+}
+
+// Speech recognition
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+
+if(!SR){
+  statusEl.textContent = "Voice input isn’t supported in this browser. Please use Chrome, Edge or Safari, or type instead.";
+  mic.disabled = true;
+}else{
+  rec = new SR();
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.onstart = () => { listening = true; mic.classList.add("on"); statusEl.textContent = "Listening…"; };
+  rec.onend = () => { listening = false; mic.classList.remove("on"); if(statusEl.textContent === "Listening…") statusEl.textContent = ""; };
+  rec.onerror = e => {
+    const msg = e.error === "not-allowed" ? "Microphone blocked. Allow mic access (and open the page in its own tab)." :
+                e.error === "no-speech" ? "I didn’t hear anything. Try again." : "Voice error: " + e.error;
+    statusEl.textContent = msg;
+  };
+  rec.onresult = e => {
+    let interim = "", final = "";
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      const t = e.results[i][0].transcript;
+      if(e.results[i].isFinal) final += t; else interim += t;
+    }
+    if(interim) statusEl.textContent = "“" + interim + "”";
+    if(final){ statusEl.textContent = ""; handle(final); }
+  };
+  mic.onclick = () => {
+    try{
+      if(listening){ rec.stop(); return; }
+      speechSynthesis.cancel();
+      rec.lang = langSel.value;
+      rec.start();
+    }catch(e){ statusEl.textContent = "Couldn’t start the microphone."; }
+  };
+}
+
+function sendTyped(){ const v = $("text").value; $("text").value = ""; handle(v); }
+$("send").onclick = sendTyped;
+$("text").addEventListener("keydown", e => { if(e.key === "Enter") sendTyped(); });
+</script>
+</body>
+</html>
